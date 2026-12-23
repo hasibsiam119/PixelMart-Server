@@ -4,7 +4,7 @@ import { orders, payments } from "../order/model.js";
 import { products } from "../product/model.js";
 
 // Marks an order as paid. It is safe to run more than once for the same Stripe session.
-async function fulfillOrder(session) {
+export async function fulfillOrder(session) {
   const orderId = toObjectId(session.metadata?.orderId);
   if (!orderId) return;
 

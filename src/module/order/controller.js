@@ -67,6 +67,7 @@ export async function checkout(req, res, next) {
     try {
       const session = await getStripe().checkout.sessions.create({
         mode: "payment",
+        integration_identifier: "ph0011",
         customer_email: req.user.email,
         client_reference_id: orderId,
         metadata: { orderId, buyerId: req.user.id },
@@ -81,7 +82,7 @@ export async function checkout(req, res, next) {
             },
           },
         })),
-        success_url: `${clientUrl()}/payment/success?order_id=${orderId}`,
+        success_url: `${clientUrl()}/payment/success?session_id={CHECKOUT_SESSION_ID}&order_id=${orderId}`,
         cancel_url: `${clientUrl()}/payment/cancelled?order_id=${orderId}`,
       });
 
