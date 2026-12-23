@@ -1,0 +1,49 @@
+import { products, serializeProducts, productSlug } from "../product/model.js";
+
+const PRODUCT_PROJECTION = {
+  _id: 1,
+  name: 1,
+  slug: 1,
+  thumbnail: 1,
+  category: 1,
+  price: 1,
+  discountPrice: 1,
+  sellerName: 1,
+  ratingAverage: 1,
+  ratingCount: 1,
+  totalSales: 1,
+};
+
+// Homepage product cards use the same public shape as GET /products
+function toHomepageProduct(product) {
+  return {
+    id: product.id,
+    name: product.name,
+    slug: product.slug || productSlug(product.name, product.id),
+    thumbnail: product.thumbnail,
+    category: product.category,
+    categoryName: product.categoryName,
+    price: product.price,
+    discountPrice: product.discountPrice ?? null,
+    sellerName: product.sellerName,
+    ratingAverage: product.ratingAverage ?? 0,
+    ratingCount: product.ratingCount ?? 0,
+    totalSales: product.totalSales ?? 0,
+  };
+}
+
+// GET /homepage/featured-products  (newest approved products)
+export async function getFeaturedProducts(req, res, next) {
+  try {
+    const items = await products()
+      .find({ status: "approved" }, { projection: PRODUCT_PROJECTION })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(6)
+      .toArray();
+
+    const data = (await serializeProducts(items)).map(toHomepageProduct);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
