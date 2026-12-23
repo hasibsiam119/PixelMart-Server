@@ -1,14 +1,10 @@
 import { getDB } from "../../config/db.js";
 import { idFilter } from "../../utils/idFilter.js";
 import { toObjectId } from "../../utils/objectId.js";
+import { getPagination, pageResult } from "../../utils/pagination.js";
 import { escapeRegex } from "../../utils/text.js";
 import { FILE_TYPES } from "./constants.js";
-import {
-  products,
-  serializeProducts,
-  findApprovedProduct,
-  productSlug,
-} from "./model.js";
+import { products, findApprovedProduct, productSlug } from "./model.js";
 
 async function getPublicCategory(categoryId) {
   if (!categoryId) return null;
@@ -108,19 +104,96 @@ async function buildExploreFilter(query) {
   return { filter };
 }
 
-// GET /products?search=&category=&minPrice=&maxPrice=&rating=&fileType=
+const SORT_OPTIONS = {
+  price_asc: { effectivePrice: 1, _id: 1 },
+  price_desc: { effectivePrice: -1, _id: 1 },
+  newest: { createdAt: -1, _id: -1 },
+  popular: { totalSales: -1, ratingAverage: -1, _id: 1 },
+};
+
+// GET /products?search=&category=&minPrice=&maxPrice=&rating=&fileType=&sort=&page=&limit=
 export async function listProducts(req, res, next) {
   try {
     const built = await buildExploreFilter(req.query);
     if (built.error) return res.status(400).json({ message: built.error });
-    if (built.items) return res.json({ data: built.items });
 
-    const items = await products()
-      .find(built.filter)
-      .sort({ createdAt: -1 })
+    const pagination = getPagination(req.query);
+    if (built.items) {
+      return res.json(pageResult([], 0, pagination));
+    }
+
+    const sort = SORT_OPTIONS[req.query.sort] ? req.query.sort : "newest";
+
+    const [result = { items: [], total: [] }] = await products()
+      .aggregate([
+        { $match: built.filter },
+        {
+          $addFields: {
+            effectivePrice: { $ifNull: ["$discountPrice", "$price"] },
+          },
+        },
+        { $sort: SORT_OPTIONS[sort] },
+        {
+          $facet: {
+            items: [
+              { $skip: pagination.skip },
+              { $limit: pagination.limit },
+              {
+                $lookup: {
+                  from: "categories",
+                  localField: "category",
+                  foreignField: "_id",
+                  as: "_category",
+                },
+              },
+              {
+                $project: {
+                  _id: 1,
+                  name: 1,
+                  slug: 1,
+                  thumbnail: 1,
+                  category: 1,
+                  price: 1,
+                  discountPrice: 1,
+                  sellerId: 1,
+                  sellerName: 1,
+                  ratingAverage: 1,
+                  ratingCount: 1,
+                  totalSales: 1,
+                  categoryName: {
+                    $ifNull: [{ $arrayElemAt: ["$_category.name", 0] }, "Unknown"],
+                  },
+                  categorySlug: {
+                    $ifNull: [{ $arrayElemAt: ["$_category.slug", 0] }, null],
+                  },
+                },
+              },
+            ],
+            total: [{ $count: "count" }],
+          },
+        },
+      ])
       .toArray();
 
-    res.json({ data: await serializeProducts(items) });
+    const total = result.total[0]?.count ?? 0;
+    const data = result.items.map((item) => ({
+      id: item._id.toString(),
+      name: item.name,
+      slug: item.slug || productSlug(item.name, item._id),
+      thumbnail: item.thumbnail,
+      category: item.category ? item.category.toString() : null,
+      categoryName: item.categoryName,
+      categorySlug: item.categorySlug,
+      price: item.price,
+      discountPrice: item.discountPrice ?? null,
+      sellerId: item.sellerId,
+      sellerName: item.sellerName,
+      ratingAverage: item.ratingAverage ?? 0,
+      ratingCount: item.ratingCount ?? 0,
+      totalSales: item.totalSales ?? 0,
+    }));
+
+    res.json(pageResult(data, total, pagination));
   } catch (error) {
     next(error);
   }
