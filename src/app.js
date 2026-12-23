@@ -15,7 +15,7 @@ import adminProductRoutes from "./module/product/adminRoute.js";
 import { stripeWebhook } from "./module/payment/webhook.js";
 import orderRoutes from "./module/order/route.js";
 import cartRoutes from "./module/cart/route.js";
-import downloadRoutes from "./module/order/downloadRoute.js";
+import downloadRoutes from "./module/download/route.js";
 import orderAdminRoutes from "./module/order/adminRoute.js";
 import paymentAdminRoutes from "./module/order/paymentAdminRoute.js";
 
