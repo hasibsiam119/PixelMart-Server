@@ -32,6 +32,8 @@ function toHomepageProduct(product) {
   };
 }
 
+const TRENDING_LIMIT = 8;
+
 // GET /homepage/featured-products  (newest approved products)
 export async function getFeaturedProducts(req, res, next) {
   try {
@@ -39,6 +41,23 @@ export async function getFeaturedProducts(req, res, next) {
       .find({ status: "approved" }, { projection: PRODUCT_PROJECTION })
       .sort({ createdAt: -1, _id: -1 })
       .limit(6)
+      .toArray();
+
+    const data = (await serializeProducts(items)).map(toHomepageProduct);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// GET /homepage/trending-products  (approved products, most paid sales first)
+export async function getTrendingProducts(req, res, next) {
+  try {
+    // totalSales is incremented only by the verified Stripe webhook for paid orders
+    const items = await products()
+      .find({ status: "approved" }, { projection: PRODUCT_PROJECTION })
+      .sort({ totalSales: -1, ratingAverage: -1, _id: 1 })
+      .limit(TRENDING_LIMIT)
       .toArray();
 
     const data = (await serializeProducts(items)).map(toHomepageProduct);
