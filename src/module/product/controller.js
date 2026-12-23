@@ -5,6 +5,7 @@ import { getPagination, pageResult } from "../../utils/pagination.js";
 import { escapeRegex } from "../../utils/text.js";
 import { FILE_TYPES } from "./constants.js";
 import { products, findApprovedProduct, productSlug } from "./model.js";
+import { reviews, toReview } from "../review/model.js";
 
 async function getPublicCategory(categoryId) {
   if (!categoryId) return null;
@@ -207,9 +208,14 @@ export async function getProductDetail(req, res, next) {
       return res.status(404).json({ message: "Product not found" });
     }
 
-    const [category, seller] = await Promise.all([
+    const [category, seller, reviewDocs] = await Promise.all([
       getPublicCategory(product.category),
       getPublicSeller(product.sellerId, product.sellerName),
+      reviews()
+        .find({ productId: product._id, verifiedPurchase: { $ne: false } })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
     ]);
 
     res.json({
@@ -231,6 +237,7 @@ export async function getProductDetail(req, res, next) {
         seller,
         ratingAverage: product.ratingAverage ?? 0,
         ratingCount: product.ratingCount ?? 0,
+        reviews: reviewDocs.map(toReview),
         fileType: product.fileType,
         fileSize: product.fileSize,
         tags: product.tags ?? [],

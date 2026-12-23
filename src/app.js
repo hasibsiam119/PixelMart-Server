@@ -3,6 +3,7 @@ import cors from "cors";
 import { databaseMiddleware } from "./middleware/databaseMiddleware.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
 import productRoutes from "./module/product/route.js";
+import reviewRoutes from "./module/review/route.js";
 import userRoutes from "./module/user/route.js";
 import sellerRoutes from "./module/seller/route.js";
 import sellerPublicRoutes from "./module/seller/publicRoute.js";
@@ -49,6 +50,7 @@ app.use(databaseMiddleware);
 
 app.use("/users", userRoutes);
 app.use("/products", productRoutes);
+app.use("/products/:productId/reviews", reviewRoutes);
 app.use("/sellers", sellerPublicRoutes);
 app.use("/seller-applications", sellerRoutes);
 app.use("/admin/seller-applications", sellerAdminRoutes);
