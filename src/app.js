@@ -6,6 +6,10 @@ import { notFound, errorHandler } from "./middleware/errorHandler.js";
 import userRoutes from "./module/user/route.js";
 import sellerRoutes from "./module/seller/route.js";
 import sellerAdminRoutes from "./module/seller/adminRoute.js";
+import categoryRoutes from "./module/category/route.js";
+import categoryAdminRoutes from "./module/category/adminRoute.js";
+import sellerProductRoutes from "./module/product/sellerRoute.js";
+import adminProductRoutes from "./module/product/adminRoute.js";
 
 const app = express();
 
@@ -38,6 +42,10 @@ app.use("/users", userRoutes);
 // app.use("/products", productRoutes);
 app.use("/seller-applications", sellerRoutes);
 app.use("/admin/seller-applications", sellerAdminRoutes);
+app.use("/categories", categoryRoutes);
+app.use("/admin/categories", categoryAdminRoutes);
+app.use("/seller/products", sellerProductRoutes);
+app.use("/admin/products", adminProductRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
