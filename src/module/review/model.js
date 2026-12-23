@@ -1,6 +1,7 @@
 import { getDB } from "../../config/db.js";
 
 let indexesReady;
+let moderationIndexesReady;
 
 export function reviews() {
   const collection = getDB().collection("reviews");
@@ -16,6 +17,25 @@ export function reviews() {
       .catch((error) => {
         indexesReady = undefined;
         console.error("Review index error:", error.message);
+      });
+  }
+
+  return collection;
+}
+
+// Audit trail for reviews removed by admins
+export function reviewModerations() {
+  const collection = getDB().collection("reviewModerations");
+
+  if (!moderationIndexesReady) {
+    moderationIndexesReady = collection
+      .createIndexes([
+        { key: { reviewId: 1 }, name: "reviewId" },
+        { key: { moderatedAt: -1 }, name: "moderatedAt" },
+      ])
+      .catch((error) => {
+        moderationIndexesReady = undefined;
+        console.error("Review moderation index error:", error.message);
       });
   }
 
