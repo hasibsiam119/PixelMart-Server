@@ -10,6 +10,11 @@ import categoryRoutes from "./module/category/route.js";
 import categoryAdminRoutes from "./module/category/adminRoute.js";
 import sellerProductRoutes from "./module/product/sellerRoute.js";
 import adminProductRoutes from "./module/product/adminRoute.js";
+import { stripeWebhook } from "./module/payment/webhook.js";
+import orderRoutes from "./module/order/route.js";
+import downloadRoutes from "./module/order/downloadRoute.js";
+import orderAdminRoutes from "./module/order/adminRoute.js";
+import paymentAdminRoutes from "./module/order/paymentAdminRoute.js";
 
 const app = express();
 
@@ -30,6 +35,9 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
+
+// Stripe needs the raw body to verify the signature, so this route must come BEFORE express.json()
+app.post("/webhooks/stripe", express.raw({ type: "application/json" }), databaseMiddleware, stripeWebhook);
 app.use(express.json());
 
 app.get("/", (req, res) => {
@@ -46,6 +54,10 @@ app.use("/categories", categoryRoutes);
 app.use("/admin/categories", categoryAdminRoutes);
 app.use("/seller/products", sellerProductRoutes);
 app.use("/admin/products", adminProductRoutes);
+app.use("/orders", orderRoutes);
+app.use("/downloads", downloadRoutes);
+app.use("/admin/orders", orderAdminRoutes);
+app.use("/admin/payments", paymentAdminRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
