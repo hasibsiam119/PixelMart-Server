@@ -80,6 +80,14 @@ export async function getOrder(req, res, next) {
   }
 }
 
+function toPayment({ _id, orderId, buyerId, ...rest }) {
+  return {
+    id: _id.toString(),
+    orderId: orderId ? orderId.toString() : null,
+    ...rest,
+  };
+}
+
 // GET /admin/payments?search=&status=&page=&limit=   (search: transaction id or order id)
 export async function listPayments(req, res, next) {
   try {
@@ -87,7 +95,9 @@ export async function listPayments(req, res, next) {
     const { status, search } = req.query;
 
     const filter = {};
-    if (["succeeded", "failed"].includes(status)) filter.status = status;
+    if (["succeeded", "failed", "pending", "cancelled"].includes(status)) {
+      filter.status = status;
+    }
 
     if (typeof search === "string" && search.trim()) {
       const term = search.trim().slice(0, 80);
@@ -100,20 +110,29 @@ export async function listPayments(req, res, next) {
     const [items, total] = await Promise.all([
       payments()
         .find(filter)
-        .sort({ validatedAt: -1 })
+        .sort({ validatedAt: -1, _id: -1 })
         .skip(pagination.skip)
         .limit(pagination.limit)
         .toArray(),
       payments().countDocuments(filter),
     ]);
 
-    const data = items.map(({ _id, orderId, buyerId, ...rest }) => ({
-      id: _id.toString(),
-      orderId: orderId.toString(),
-      ...rest,
-    }));
+    res.json(pageResult(items.map(toPayment), total, pagination));
+  } catch (error) {
+    next(error);
+  }
+}
 
-    res.json(pageResult(data, total, pagination));
+// GET /admin/payments/:id
+export async function getPayment(req, res, next) {
+  try {
+    const _id = toObjectId(req.params.id);
+    if (!_id) return res.status(404).json({ message: "Payment not found" });
+
+    const payment = await payments().findOne({ _id });
+    if (!payment) return res.status(404).json({ message: "Payment not found" });
+
+    res.json({ data: toPayment(payment) });
   } catch (error) {
     next(error);
   }
