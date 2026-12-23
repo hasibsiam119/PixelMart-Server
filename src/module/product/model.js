@@ -14,6 +14,8 @@ export function products() {
       .createIndexes([
         { key: { status: 1, createdAt: -1 }, name: "status_createdAt" },
         { key: { status: 1, category: 1 }, name: "status_category" },
+        { key: { status: 1, category: 1, createdAt: -1 }, name: "status_category_createdAt" },
+        { key: { status: 1, fileType: 1 }, name: "status_fileType" },
         { key: { status: 1, totalSales: -1 }, name: "status_totalSales" },
         { key: { status: 1, price: 1 }, name: "status_price" },
         { key: { status: 1, ratingAverage: -1 }, name: "status_rating" },

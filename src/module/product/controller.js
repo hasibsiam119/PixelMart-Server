@@ -124,56 +124,60 @@ export async function listProducts(req, res, next) {
     }
 
     const sort = SORT_OPTIONS[req.query.sort] ? req.query.sort : "newest";
+    const pipeline = [{ $match: built.filter }];
+
+    // Only price sorting needs the computed discounted price
+    if (sort === "price_asc" || sort === "price_desc") {
+      pipeline.push({
+        $addFields: { effectivePrice: { $ifNull: ["$discountPrice", "$price"] } },
+      });
+    }
+
+    pipeline.push(
+      { $sort: SORT_OPTIONS[sort] },
+      {
+        $facet: {
+          items: [
+            { $skip: pagination.skip },
+            { $limit: pagination.limit },
+            {
+              $lookup: {
+                from: "categories",
+                localField: "category",
+                foreignField: "_id",
+                as: "_category",
+              },
+            },
+            {
+              $project: {
+                _id: 1,
+                name: 1,
+                slug: 1,
+                thumbnail: 1,
+                category: 1,
+                price: 1,
+                discountPrice: 1,
+                sellerId: 1,
+                sellerName: 1,
+                ratingAverage: 1,
+                ratingCount: 1,
+                totalSales: 1,
+                categoryName: {
+                  $ifNull: [{ $arrayElemAt: ["$_category.name", 0] }, "Unknown"],
+                },
+                categorySlug: {
+                  $ifNull: [{ $arrayElemAt: ["$_category.slug", 0] }, null],
+                },
+              },
+            },
+          ],
+          total: [{ $count: "count" }],
+        },
+      }
+    );
 
     const [result = { items: [], total: [] }] = await products()
-      .aggregate([
-        { $match: built.filter },
-        {
-          $addFields: {
-            effectivePrice: { $ifNull: ["$discountPrice", "$price"] },
-          },
-        },
-        { $sort: SORT_OPTIONS[sort] },
-        {
-          $facet: {
-            items: [
-              { $skip: pagination.skip },
-              { $limit: pagination.limit },
-              {
-                $lookup: {
-                  from: "categories",
-                  localField: "category",
-                  foreignField: "_id",
-                  as: "_category",
-                },
-              },
-              {
-                $project: {
-                  _id: 1,
-                  name: 1,
-                  slug: 1,
-                  thumbnail: 1,
-                  category: 1,
-                  price: 1,
-                  discountPrice: 1,
-                  sellerId: 1,
-                  sellerName: 1,
-                  ratingAverage: 1,
-                  ratingCount: 1,
-                  totalSales: 1,
-                  categoryName: {
-                    $ifNull: [{ $arrayElemAt: ["$_category.name", 0] }, "Unknown"],
-                  },
-                  categorySlug: {
-                    $ifNull: [{ $arrayElemAt: ["$_category.slug", 0] }, null],
-                  },
-                },
-              },
-            ],
-            total: [{ $count: "count" }],
-          },
-        },
-      ])
+      .aggregate(pipeline)
       .toArray();
 
     const total = result.total[0]?.count ?? 0;

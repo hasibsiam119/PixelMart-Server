@@ -113,7 +113,7 @@ export async function updateReview(req, res, next) {
       { $set: { ...value, updatedAt } }
     );
 
-    if (value.rating !== undefined) {
+    if (value.rating !== undefined && value.rating !== existing.rating) {
       await refreshProductRating(productId);
     }
 
