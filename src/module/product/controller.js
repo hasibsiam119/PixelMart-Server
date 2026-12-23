@@ -1,6 +1,14 @@
 import { getDB } from "../../config/db.js";
 import { idFilter } from "../../utils/idFilter.js";
-import { findApprovedProduct, productSlug } from "./model.js";
+import { toObjectId } from "../../utils/objectId.js";
+import { escapeRegex } from "../../utils/text.js";
+import { FILE_TYPES } from "./constants.js";
+import {
+  products,
+  serializeProducts,
+  findApprovedProduct,
+  productSlug,
+} from "./model.js";
 
 async function getPublicCategory(categoryId) {
   if (!categoryId) return null;
@@ -31,6 +39,91 @@ async function getPublicSeller(sellerId, fallbackName) {
     profileUrl: `/sellers/${sellerId}`,
     ...(user?.image ? { image: user.image } : {}),
   };
+}
+
+// Shared explore filters: keyword search, category, price range, rating and file type
+async function buildExploreFilter(query) {
+  const filter = { status: "approved" };
+
+  if (typeof query.search === "string" && query.search.trim()) {
+    const regex = new RegExp(escapeRegex(query.search.trim().slice(0, 100)), "i");
+    filter.$or = [
+      { name: regex },
+      { shortDescription: regex },
+      { fullDescription: regex },
+      { tags: regex },
+    ];
+  }
+
+  if (typeof query.category === "string" && query.category.trim()) {
+    const value = query.category.trim();
+    const categoryId = toObjectId(value);
+    if (categoryId) {
+      filter.category = categoryId;
+    } else {
+      const category = await getDB()
+        .collection("categories")
+        .findOne({ slug: value.toLowerCase() }, { projection: { _id: 1 } });
+      if (!category) return { items: [] };
+      filter.category = category._id;
+    }
+  }
+
+  if (typeof query.fileType === "string" && query.fileType.trim()) {
+    const fileType = query.fileType.trim().toLowerCase();
+    if (!FILE_TYPES.includes(fileType)) return { error: "Invalid file type" };
+    filter.fileType = fileType;
+  }
+
+  if (query.rating !== undefined && query.rating !== "") {
+    const rating = Number(query.rating);
+    if (!Number.isFinite(rating) || rating < 0 || rating > 5) {
+      return { error: "Rating must be between 0 and 5" };
+    }
+    filter.ratingAverage = { $gte: rating };
+  }
+
+  const minPrice =
+    query.minPrice !== undefined && query.minPrice !== "" ? Number(query.minPrice) : null;
+  const maxPrice =
+    query.maxPrice !== undefined && query.maxPrice !== "" ? Number(query.maxPrice) : null;
+  if (minPrice !== null && (!Number.isFinite(minPrice) || minPrice < 0)) {
+    return { error: "minPrice must be a non-negative number" };
+  }
+  if (maxPrice !== null && (!Number.isFinite(maxPrice) || maxPrice < 0)) {
+    return { error: "maxPrice must be a non-negative number" };
+  }
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    return { error: "minPrice cannot be greater than maxPrice" };
+  }
+
+  if (minPrice !== null || maxPrice !== null) {
+    const effectivePrice = { $ifNull: ["$discountPrice", "$price"] };
+    const bounds = [];
+    if (minPrice !== null) bounds.push({ $gte: [effectivePrice, minPrice] });
+    if (maxPrice !== null) bounds.push({ $lte: [effectivePrice, maxPrice] });
+    filter.$expr = bounds.length === 1 ? bounds[0] : { $and: bounds };
+  }
+
+  return { filter };
+}
+
+// GET /products?search=&category=&minPrice=&maxPrice=&rating=&fileType=
+export async function listProducts(req, res, next) {
+  try {
+    const built = await buildExploreFilter(req.query);
+    if (built.error) return res.status(400).json({ message: built.error });
+    if (built.items) return res.json({ data: built.items });
+
+    const items = await products()
+      .find(built.filter)
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.json({ data: await serializeProducts(items) });
+  } catch (error) {
+    next(error);
+  }
 }
 
 // GET /products/:idOrSlug  (public, approved products only)
