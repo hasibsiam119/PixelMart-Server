@@ -1,5 +1,6 @@
 import { getDB } from "../../config/db.js";
 import { products, serializeProducts, productSlug } from "../product/model.js";
+import { reviews } from "../review/model.js";
 
 const PRODUCT_PROJECTION = {
   _id: 1,
@@ -35,6 +36,7 @@ function toHomepageProduct(product) {
 
 const TRENDING_LIMIT = 8;
 const CREATOR_LIMIT = 6;
+const REVIEW_LIMIT = 6;
 
 // GET /homepage/featured-products  (newest approved products)
 export async function getFeaturedProducts(req, res, next) {
@@ -102,6 +104,48 @@ export async function getFeaturedCreators(req, res, next) {
         { $match: { publishedProductCount: { $gt: 0 } } },
         { $sort: { publishedProductCount: -1, id: 1 } },
         { $limit: CREATOR_LIMIT },
+      ])
+      .toArray();
+
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// GET /homepage/customer-reviews  (newest verified reviews for approved products)
+export async function getCustomerReviews(req, res, next) {
+  try {
+    const data = await reviews()
+      .aggregate([
+        { $match: { verifiedPurchase: { $ne: false } } },
+        {
+          $lookup: {
+            from: "products",
+            localField: "productId",
+            foreignField: "_id",
+            as: "product",
+          },
+        },
+        { $match: { "product.0.status": "approved" } },
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $limit: REVIEW_LIMIT },
+        {
+          $project: {
+            _id: 0,
+            id: { $toString: "$_id" },
+            reviewerName: "$buyerName",
+            rating: 1,
+            comment: 1,
+            productId: { $toString: "$productId" },
+            productName: { $arrayElemAt: ["$product.name", 0] },
+            productThumbnail: {
+              $ifNull: [{ $arrayElemAt: ["$product.thumbnail", 0] }, null],
+            },
+            verifiedPurchase: true,
+            createdAt: 1,
+          },
+        },
       ])
       .toArray();
 
