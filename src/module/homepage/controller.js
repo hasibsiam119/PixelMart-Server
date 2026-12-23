@@ -1,3 +1,4 @@
+import { getDB } from "../../config/db.js";
 import { products, serializeProducts, productSlug } from "../product/model.js";
 
 const PRODUCT_PROJECTION = {
@@ -33,6 +34,7 @@ function toHomepageProduct(product) {
 }
 
 const TRENDING_LIMIT = 8;
+const CREATOR_LIMIT = 6;
 
 // GET /homepage/featured-products  (newest approved products)
 export async function getFeaturedProducts(req, res, next) {
@@ -61,6 +63,48 @@ export async function getTrendingProducts(req, res, next) {
       .toArray();
 
     const data = (await serializeProducts(items)).map(toHomepageProduct);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// GET /homepage/featured-creators  (active sellers with the most approved products)
+export async function getFeaturedCreators(req, res, next) {
+  try {
+    const data = await getDB()
+      .collection("user")
+      .aggregate([
+        { $match: { role: "seller", status: { $ne: "blocked" } } },
+        {
+          $lookup: {
+            from: "products",
+            let: { sellerId: { $toString: "$_id" } },
+            pipeline: [
+              { $match: { status: "approved" } },
+              { $match: { $expr: { $eq: ["$sellerId", "$$sellerId"] } } },
+              { $count: "count" },
+            ],
+            as: "published",
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            id: { $toString: "$_id" },
+            image: { $ifNull: ["$image", null] },
+            name: { $ifNull: ["$sellerApplication.storeName", "$name"] },
+            publishedProductCount: {
+              $ifNull: [{ $arrayElemAt: ["$published.count", 0] }, 0],
+            },
+          },
+        },
+        { $match: { publishedProductCount: { $gt: 0 } } },
+        { $sort: { publishedProductCount: -1, id: 1 } },
+        { $limit: CREATOR_LIMIT },
+      ])
+      .toArray();
+
     res.json({ data });
   } catch (error) {
     next(error);
