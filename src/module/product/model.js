@@ -1,5 +1,7 @@
 import { ObjectId } from "mongodb";
 import { getDB } from "../../config/db.js";
+import { toObjectId } from "../../utils/objectId.js";
+import { slugify } from "../../utils/text.js";
 
 let indexesReady;
 
@@ -15,6 +17,7 @@ export function products() {
         { key: { status: 1, totalSales: -1 }, name: "status_totalSales" },
         { key: { status: 1, price: 1 }, name: "status_price" },
         { key: { status: 1, ratingAverage: -1 }, name: "status_rating" },
+        { key: { slug: 1 }, name: "slug_unique", unique: true, sparse: true },
         { key: { sellerId: 1, createdAt: -1 }, name: "seller_createdAt" },
         { key: { tags: 1 }, name: "tags" },
         {
@@ -30,6 +33,39 @@ export function products() {
   }
 
   return collection;
+}
+
+// Public URL slug: readable name + a short id suffix so two products can share a name
+export function productSlug(name, id) {
+  const base = slugify(name) || "product";
+  return `${base}-${String(id).slice(-6)}`;
+}
+
+// Approved product by MongoDB id or public slug
+export async function findApprovedProduct(idOrSlug) {
+  if (typeof idOrSlug !== "string" || !idOrSlug) return null;
+
+  const _id = toObjectId(idOrSlug);
+  if (_id) {
+    const product = await products().findOne({ _id, status: "approved" });
+    if (product) return product;
+  }
+
+  const bySlug = await products().findOne({ slug: idOrSlug, status: "approved" });
+  if (bySlug) return bySlug;
+
+  // Products created before slugs were stored: find by their generated slug
+  if (idOrSlug.length <= 120) {
+    const legacy = await products()
+      .find({ status: "approved", slug: { $exists: false } }, { projection: { _id: 1, name: 1 } })
+      .toArray();
+    const match = legacy.find(
+      (doc) => productSlug(doc.name, doc._id) === idOrSlug || slugify(doc.name) === idOrSlug
+    );
+    if (match) return products().findOne({ _id: match._id });
+  }
+
+  return null;
 }
 
 // Convert DB documents to API objects: adds id + categoryName, hides the private fileKey

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ObjectId } from "mongodb";
 import { getDB } from "../../config/db.js";
 import { idFilter } from "../../utils/idFilter.js";
 import { toObjectId } from "../../utils/objectId.js";
@@ -6,7 +7,7 @@ import { escapeRegex } from "../../utils/text.js";
 import { getPagination, pageResult } from "../../utils/pagination.js";
 import { createUploadTarget, fileExists, removeFile } from "../../config/storage.js";
 import { FILE_TYPES, MAX_FILE_SIZE, PRODUCT_STATUSES, REVIEW_FIELDS } from "./constants.js";
-import { products, serializeProducts } from "./model.js";
+import { products, serializeProducts, productSlug } from "./model.js";
 import { validateProduct, getExtension } from "./validation.js";
 
 async function findActiveCategory(id) {
@@ -68,9 +69,12 @@ export async function createProduct(req, res, next) {
       .collection("user")
       .findOne(idFilter(req.user.id), { projection: { sellerApplication: 1 } });
 
+    const _id = new ObjectId();
     const now = new Date();
     const doc = {
+      _id,
       ...value,
+      slug: productSlug(value.name, _id),
       discountPrice: value.discountPrice ?? null,
       category: category._id,
       sellerId: req.user.id,
@@ -181,6 +185,9 @@ export async function updateProduct(req, res, next) {
       JSON.stringify(value[field]) !== JSON.stringify(existing[field]);
 
     const updates = { ...value, updatedAt: new Date() };
+    if (value.name !== undefined && (value.name !== existing.name || !existing.slug)) {
+      updates.slug = productSlug(value.name, existing._id);
+    }
     if (existing.status !== "pending" && (existing.status === "rejected" || REVIEW_FIELDS.some(changed))) {
       updates.status = "pending";
       updates.rejectionReason = null;
