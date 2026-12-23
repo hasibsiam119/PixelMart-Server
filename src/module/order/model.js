@@ -1,6 +1,7 @@
 import { getDB } from "../../config/db.js";
 
 export const PAYMENT_STATUSES = ["pending", "paid", "failed", "cancelled"];
+export const ORDER_STATUSES = ["pending", "completed", "cancelled"];
 
 let indexesReady;
 

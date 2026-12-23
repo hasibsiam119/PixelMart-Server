@@ -1,16 +1,42 @@
 import { toObjectId } from "../../utils/objectId.js";
 import { escapeRegex } from "../../utils/text.js";
 import { getPagination, pageResult } from "../../utils/pagination.js";
-import { orders, payments, toOrder, PAYMENT_STATUSES } from "./model.js";
+import {
+  orders,
+  payments,
+  toOrder,
+  PAYMENT_STATUSES,
+  ORDER_STATUSES,
+} from "./model.js";
 
-// GET /admin/orders?search=&status=&page=&limit=   (search: order id or buyer email)
+// GET /admin/orders?search=&status=&paymentStatus=&orderStatus=&page=&limit=
+// search matches order id or buyer email
 export async function listOrders(req, res, next) {
   try {
     const pagination = getPagination(req.query);
-    const { status, search } = req.query;
-
+    const { status, paymentStatus, orderStatus, search } = req.query;
     const filter = {};
-    if (PAYMENT_STATUSES.includes(status)) filter.paymentStatus = status;
+
+    if (paymentStatus !== undefined && paymentStatus !== "") {
+      if (!PAYMENT_STATUSES.includes(paymentStatus)) {
+        return res.status(400).json({ message: "Invalid payment status" });
+      }
+      filter.paymentStatus = paymentStatus;
+    } else if (status !== undefined && status !== "") {
+      if (!PAYMENT_STATUSES.includes(status) && !ORDER_STATUSES.includes(status)) {
+        return res.status(400).json({ message: "Invalid status" });
+      }
+      if (PAYMENT_STATUSES.includes(status)) filter.paymentStatus = status;
+    }
+
+    if (orderStatus !== undefined && orderStatus !== "") {
+      if (!ORDER_STATUSES.includes(orderStatus)) {
+        return res.status(400).json({ message: "Invalid order status" });
+      }
+      filter.orderStatus = orderStatus;
+    } else if (status !== undefined && status !== "" && !PAYMENT_STATUSES.includes(status)) {
+      filter.orderStatus = status;
+    }
 
     if (typeof search === "string" && search.trim()) {
       const term = search.trim().slice(0, 80);
@@ -24,7 +50,7 @@ export async function listOrders(req, res, next) {
     const [items, total] = await Promise.all([
       orders()
         .find(filter)
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(pagination.skip)
         .limit(pagination.limit)
         .toArray(),
