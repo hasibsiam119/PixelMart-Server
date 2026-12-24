@@ -38,7 +38,33 @@ async function getPublicSeller(sellerId, fallbackName) {
   };
 }
 
-// Shared explore filters: keyword search, category, price range, rating and file type
+let sellerListIndexReady;
+
+// Create the seller listing index once per server instance if it is missing
+function ensureSellerListIndex() {
+  if (sellerListIndexReady) return;
+
+  const collection = getDB().collection("products");
+  const key = { sellerId: 1, status: 1, createdAt: -1 };
+
+  sellerListIndexReady = (async () => {
+    const existing = await collection
+      .listIndexes()
+      .toArray()
+      .catch(() => []);
+    const exists = existing.some(
+      (index) => JSON.stringify(index.key) === JSON.stringify(key)
+    );
+    if (!exists) {
+      await collection.createIndex(key, { name: "seller_status_createdAt" });
+    }
+  })().catch((error) => {
+    sellerListIndexReady = undefined;
+    console.error("Product seller index error:", error.message);
+  });
+}
+
+// Shared explore filters: keyword search, category, seller, price range, rating and file type
 async function buildExploreFilter(query) {
   const filter = { status: "approved" };
 
@@ -64,6 +90,14 @@ async function buildExploreFilter(query) {
       if (!category) return { items: [] };
       filter.category = category._id;
     }
+  }
+
+  if (query.seller !== undefined && query.seller !== "") {
+    const seller = typeof query.seller === "string" ? query.seller.trim() : "";
+    const sellerId = toObjectId(seller);
+    if (!sellerId) return { error: "Invalid seller id" };
+    // Products store sellerId as a string
+    filter.sellerId = sellerId.toString();
   }
 
   if (typeof query.fileType === "string" && query.fileType.trim()) {
@@ -112,9 +146,10 @@ const SORT_OPTIONS = {
   popular: { totalSales: -1, ratingAverage: -1, _id: 1 },
 };
 
-// GET /products?search=&category=&minPrice=&maxPrice=&rating=&fileType=&sort=&page=&limit=
+// GET /products?search=&category=&seller=&minPrice=&maxPrice=&rating=&fileType=&sort=&page=&limit=
 export async function listProducts(req, res, next) {
   try {
+    ensureSellerListIndex();
     const built = await buildExploreFilter(req.query);
     if (built.error) return res.status(400).json({ message: built.error });
 
