@@ -22,6 +22,7 @@ import cartRoutes from "./module/cart/route.js";
 import downloadRoutes from "./module/download/route.js";
 import orderAdminRoutes from "./module/order/adminRoute.js";
 import paymentAdminRoutes from "./module/order/paymentAdminRoute.js";
+import dashboardRoutes from "./module/dashboard/route.js";
 
 const app = express();
 
@@ -72,6 +73,7 @@ app.use("/cart", cartRoutes);
 app.use("/downloads", downloadRoutes);
 app.use("/admin/orders", orderAdminRoutes);
 app.use("/admin/payments", paymentAdminRoutes);
+app.use("/dashboard", dashboardRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
