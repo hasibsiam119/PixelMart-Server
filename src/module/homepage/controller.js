@@ -38,12 +38,63 @@ const TRENDING_LIMIT = 8;
 const CREATOR_LIMIT = 6;
 const REVIEW_LIMIT = 6;
 
-// GET /homepage/featured-products  (newest approved products)
+let indexesReady;
+
+// Create homepage indexes once per server instance, skipping existing ones
+function ensureIndexes() {
+  if (indexesReady) return;
+
+  const db = getDB();
+  const specs = [
+    {
+      collection: "products",
+      key: { status: 1, totalSales: -1, ratingAverage: -1 },
+      name: "homepage_status_sales_rating",
+    },
+    { collection: "products", key: { status: 1, createdAt: -1 }, name: "status_createdAt" },
+    { collection: "reviews", key: { createdAt: -1 }, name: "homepage_createdAt" },
+  ];
+
+  indexesReady = (async () => {
+    const names = [...new Set(specs.map((spec) => spec.collection))];
+    await Promise.all(
+      names.map(async (name) => {
+        const collection = db.collection(name);
+        const existing = await collection
+          .listIndexes()
+          .toArray()
+          .catch(() => []);
+        const keys = new Set(existing.map((index) => JSON.stringify(index.key)));
+        const missing = specs.filter(
+          (spec) => spec.collection === name && !keys.has(JSON.stringify(spec.key))
+        );
+        if (missing.length > 0) {
+          await collection.createIndexes(
+            missing.map(({ key, name: indexName }) => ({ key, name: indexName }))
+          );
+        }
+      })
+    );
+  })().catch((error) => {
+    indexesReady = undefined;
+    console.error("Homepage index error:", error.message);
+  });
+}
+
+// GET /homepage/featured-products  (best rated approved products)
 export async function getFeaturedProducts(req, res, next) {
   try {
+    ensureIndexes();
+    // Missing rating fields sort last like zeros in MongoDB descending order
     const items = await products()
       .find({ status: "approved" }, { projection: PRODUCT_PROJECTION })
-      .sort({ createdAt: -1, _id: -1 })
+      .sort({
+        ratingAverage: -1,
+        ratingCount: -1,
+        totalSales: -1,
+        createdAt: -1,
+        _id: -1,
+      })
       .limit(6)
       .toArray();
 
@@ -54,13 +105,22 @@ export async function getFeaturedProducts(req, res, next) {
   }
 }
 
-// GET /homepage/trending-products  (approved products, most paid sales first)
+// GET /homepage/trending-products  (approved products with paid sales, best sellers first)
 export async function getTrendingProducts(req, res, next) {
   try {
+    ensureIndexes();
     // totalSales is incremented only by the verified Stripe webhook for paid orders
     const items = await products()
-      .find({ status: "approved" }, { projection: PRODUCT_PROJECTION })
-      .sort({ totalSales: -1, ratingAverage: -1, _id: 1 })
+      .find(
+        { status: "approved", totalSales: { $gt: 0 } },
+        { projection: PRODUCT_PROJECTION }
+      )
+      .sort({
+        totalSales: -1,
+        ratingAverage: -1,
+        createdAt: -1,
+        _id: -1,
+      })
       .limit(TRENDING_LIMIT)
       .toArray();
 
@@ -74,36 +134,45 @@ export async function getTrendingProducts(req, res, next) {
 // GET /homepage/featured-creators  (active sellers with the most approved products)
 export async function getFeaturedCreators(req, res, next) {
   try {
-    const data = await getDB()
-      .collection("user")
+    ensureIndexes();
+    const data = await products()
       .aggregate([
-        { $match: { role: "seller", status: { $ne: "blocked" } } },
+        { $match: { status: "approved" } },
         {
-          $lookup: {
-            from: "products",
-            let: { sellerId: { $toString: "$_id" } },
-            pipeline: [
-              { $match: { status: "approved" } },
-              { $match: { $expr: { $eq: ["$sellerId", "$$sellerId"] } } },
-              { $count: "count" },
-            ],
-            as: "published",
+          $group: {
+            _id: "$sellerId",
+            productCount: { $sum: 1 },
+            totalSales: { $sum: { $ifNull: ["$totalSales", 0] } },
           },
         },
+        { $sort: { productCount: -1, totalSales: -1, _id: -1 } },
+        { $limit: CREATOR_LIMIT },
+        {
+          $lookup: {
+            from: "user",
+            let: { sellerId: "$_id" },
+            pipeline: [
+              { $match: { role: "seller", status: { $ne: "blocked" } } },
+              { $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$sellerId"] } } },
+            ],
+            as: "seller",
+          },
+        },
+        { $match: { "seller.0": { $exists: true } } },
         {
           $project: {
             _id: 0,
             id: { $toString: "$_id" },
-            image: { $ifNull: ["$image", null] },
-            name: { $ifNull: ["$sellerApplication.storeName", "$name"] },
-            publishedProductCount: {
-              $ifNull: [{ $arrayElemAt: ["$published.count", 0] }, 0],
+            image: { $ifNull: [{ $arrayElemAt: ["$seller.image", 0] }, null] },
+            name: {
+              $ifNull: [
+                { $arrayElemAt: ["$seller.sellerApplication.storeName", 0] },
+                { $arrayElemAt: ["$seller.name", 0] },
+              ],
             },
+            publishedProductCount: "$productCount",
           },
         },
-        { $match: { publishedProductCount: { $gt: 0 } } },
-        { $sort: { publishedProductCount: -1, id: 1 } },
-        { $limit: CREATOR_LIMIT },
       ])
       .toArray();
 
@@ -116,6 +185,8 @@ export async function getFeaturedCreators(req, res, next) {
 // GET /homepage/customer-reviews  (newest verified reviews for approved products)
 export async function getCustomerReviews(req, res, next) {
   try {
+    ensureIndexes();
+    // Removed reviews are hard-deleted, so every stored review is visible
     const data = await reviews()
       .aggregate([
         { $match: { verifiedPurchase: { $ne: false } } },
