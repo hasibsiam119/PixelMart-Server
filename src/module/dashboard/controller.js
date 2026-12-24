@@ -281,7 +281,7 @@ export async function getAdminDashboard(req, res, next) {
     const db = getDB();
     const { months, start } = lastSixMonths();
 
-    const [userResult = {}, productResult = {}, orderResult = {}] = await Promise.all([
+    const [[userResult = {}], [productResult = {}], [orderResult = {}]] = await Promise.all([
       db
         .collection("user")
         .aggregate([
